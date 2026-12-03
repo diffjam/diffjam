@@ -22,6 +22,7 @@ export const cli = meow(
       $ diffjam modify
       $ diffjam remove
       $ diffjam breaches
+      $ diffjam list <policy name or id>
 `,
   {
     flags: {

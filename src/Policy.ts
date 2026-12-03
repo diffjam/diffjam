@@ -14,13 +14,32 @@ export type Needles = {
   positive: string[];
   negative: string[];
 }
+// `counts` (the default) tolerates up to `baseline` matches. `inline-comment` tolerates none,
+// except those suppressed by a `diffjam-ignore-line <id>` / `diffjam-ignore-next-line <id>`
+// comment. A shared count can't survive concurrent branches: two PRs that each bump 0 -> 2
+// merge cleanly into a baseline of 2 with 4 matches. An exception that lives next to its code
+// merges with it.
+export const POLICY_MODES = ["counts", "inline-comment"] as const;
+export type PolicyMode = typeof POLICY_MODES[number];
+
+// The id is what an ignore comment names, so it has to survive being written in a comment
+// in any language: no spaces, and no characters that end a comment.
+const policyIdPattern = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
+
+export interface PolicyOptions {
+  id?: string;
+  mode?: PolicyMode;
+}
+
 export interface PolicyJson {
   description: string;
   filePattern: string | string[];
   ignoreFilePatterns?: string[];
   search: string | string[];
-  baseline: number;
+  baseline?: number;
   hiddenFromOutput?: boolean;
+  id?: string;
+  mode?: PolicyMode;
 }
 
 const escapeStringRegexp = (str: string) =>
@@ -35,6 +54,8 @@ export class Policy {
   public ignoreFilePatterns: undefined | string[];
   public filePattern: string[]
   public search: string[]
+  public id: string | undefined
+  public mode: PolicyMode
 
   constructor(
     public name: string,
@@ -44,7 +65,16 @@ export class Policy {
     public baseline: number,
     ignoreFilePatterns?: string | string[],
     public hiddenFromOutput: boolean = false,
+    options: PolicyOptions = {},
   ) {
+    this.id = options.id;
+    this.mode = options.mode || "counts";
+    if (this.id !== undefined && !policyIdPattern.test(this.id)) {
+      throw new Error(`Error in policy (${name}): id must match ${policyIdPattern}`);
+    }
+    if (this.mode === "inline-comment" && !this.id) {
+      throw new Error(`Error in policy (${name}): mode inline-comment requires an id, so comments can name the policy`);
+    }
     this.search = Array.isArray(search) ? search : [search];
     this.filePattern = Array.isArray(filePattern) ? filePattern : [filePattern];
     
@@ -72,8 +102,10 @@ export class Policy {
       description: this.description,
       filePattern: this.filePattern.length === 1 ? this.filePattern[0] : this.filePattern,
       search: this.search.length === 1 ? this.search[0] : this.search,
-      baseline: this.baseline,
     };
+    if (this.mode === "counts") json.baseline = this.baseline;
+    if (this.id) json.id = this.id;
+    if (this.mode !== "counts") json.mode = this.mode;
     if (this.hiddenFromOutput) json.hiddenFromOutput = this.hiddenFromOutput;
     if (this.ignoreFilePatterns) json.ignoreFilePatterns = this.ignoreFilePatterns;
     return json
@@ -107,17 +139,29 @@ export class Policy {
       !ignore.some(isIgnored => isIgnored(filePath));
   }
 
+  get isInlineCommentMode(): boolean {
+    return this.mode === "inline-comment";
+  }
+
   processFile(file: FileMatcher, onMatch: (match: Match, policy: this) => void): void {
     if (!this.isFileUnderPolicy(file.path)) return;
-    return file.findMatches(this.needles, match => onMatch(match, this));
+    return file.findMatches(this.needles, match => {
+      if (this.isInlineCommentMode && file.isSuppressed(match, this.id!)) return;
+      onMatch(match, this);
+    });
+  }
+
+  // In inline-comment mode the allowance is always zero: every tolerated match carries its own comment.
+  get allowedCount(): number {
+    return this.isInlineCommentMode ? 0 : this.baseline;
   }
 
   isCountAcceptable(matches: Match[]): boolean {
-    return matches.length <= this.baseline;
+    return matches.length <= this.allowedCount;
   }
 
   isCountCinchable(matches: Match[]): boolean {
-    return matches.length < this.baseline;
+    return !this.isInlineCommentMode && matches.length < this.baseline;
   }
 
   // Converts array of `search` strings to a `Needles` object. This will include a regex to search for
@@ -153,10 +197,17 @@ export class Policy {
         throw new Error("input was empty");
       }
 
-      if (!hasProp(obj, "baseline")) {
+      if (hasProp(obj, "mode") && !POLICY_MODES.includes(obj.mode)) {
+        throw new Error(`mode must be one of: ${POLICY_MODES.join(", ")}`);
+      }
+      const mode: PolicyMode = obj.mode || "counts";
+      if (hasProp(obj, "id") && !isString(obj.id)) {
+        throw new Error("id must be a string");
+      }
+      if (mode === "counts" && !hasProp(obj, "baseline")) {
         throw new Error("baseline is required");
       }
-      if (!isNumber(obj.baseline)) {
+      if (hasProp(obj, "baseline") && !isNumber(obj.baseline)) {
         throw new Error("baseline must be a number");
       }
       if (!hasProp(obj, "search")) {
@@ -178,7 +229,16 @@ export class Policy {
         throw new Error("hiddenFromOutput must be a boolean");
       }
 
-      return new Policy(name, obj.description, obj.filePattern, obj.search, obj.baseline, obj.ignoreFilePatterns, Boolean(obj.hiddenFromOutput));
+      return new Policy(
+        name,
+        obj.description,
+        obj.filePattern,
+        obj.search,
+        hasProp(obj, "baseline") ? obj.baseline : 0,
+        obj.ignoreFilePatterns,
+        Boolean(obj.hiddenFromOutput),
+        { id: obj.id, mode },
+      );
     } catch (err) {
       if (err instanceof Error) {
         throw new Error(`Error in policy (${name}): ${err.message}`);

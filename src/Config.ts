@@ -65,6 +65,10 @@ export class Config {
     return this.policyMap[name];
   }
 
+  getPolicyByNameOrId(ref: string): Policy | undefined {
+    return this.policyMap[ref] || Object.values(this.policyMap).find((policy) => policy.id === ref);
+  }
+
   deletePolicy(name: string): void {
     delete this.policyMap[name];
   }

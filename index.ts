@@ -73,6 +73,8 @@ if (cluster.isPrimary || cluster.isMaster) {
           return await (await createRunner())!.count(); // run the policy counter
         case "bump":
           return await (await createRunner())!.bump();
+        case "list":
+          return await (await createRunner())!.list(cli.input[1]); // every match of one policy, uncapped
         case "breaches":
           return await (await createRunner())!.checkBreachesForPolicy(); // 
         default:
