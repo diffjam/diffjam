@@ -9,13 +9,13 @@ dist: clean
 
 prepublish:
 	# prepublish targets
-	yarn build
+	pnpm build
 
 lint:
 	./node_modules/.bin/eslint '*.js' '**/*.js'
 
 test:
-	yarn mocha
+	pnpm mocha
 
 ci-diffjam:
 	node index.js count --ci
