@@ -157,7 +157,15 @@ export class Runner {
     const { breaches } = logResults(resultsMap, filesChecked);
     console.log();
 
+    const bumpable = breaches.filter((breach) => !breach.policy.isInlineCommentMode);
     for (const breach of breaches) {
+      if (breach.policy.isInlineCommentMode) {
+        console.log(
+          `${chalk.bold(breach.policy.name)} is in inline-comment mode and has no baseline to bump; ` +
+            `add a \`diffjam-ignore-next-line ${breach.policy.id}\` comment instead.`
+        );
+        continue;
+      }
       const before = breach.policy.baseline;
       breach.policy.baseline = breach.matches.length;
       console.log(
@@ -167,9 +175,9 @@ export class Runner {
       );
     }
 
-    if (breaches.length) {
+    if (bumpable.length) {
       this.config.write();
-    } else {
+    } else if (!breaches.length) {
       console.log(
         `${GREEN_CHECK} ${chalk.bold(
           "All policies are already exactly at their baseline, so none were bumped"
@@ -270,6 +278,22 @@ export class Runner {
 
     const { resultsMap } = await this.run();
     return resultsMap[policyName];
+  }
+
+  // Every match, one per line, with no cap and no colour: meant to be piped to a script or
+  // handed to an LLM that adds the ignore comments before a policy switches to inline-comment.
+  async list(policyRef: string | undefined) {
+    if (!policyRef) throw new Error("usage: diffjam list <policy name or id>");
+    const policy = this.config.getPolicyByNameOrId(policyRef);
+    if (!policy) throw new Error(`Could not find policy ${policyRef}`);
+    this.policies = [policy];
+    const { resultsMap } = await this.run();
+    const matches = [...resultsMap[policy.name].matches].sort(
+      (a, b) => a.path.localeCompare(b.path) || a.startLineNumber - b.startLineNumber
+    );
+    for (const m of matches) {
+      process.stdout.write(`${m.path}:${m.startLineNumber + 1}:${m.startColumn + 1}\t${m.startWholeLine.trim()}\n`);
+    }
   }
 
   async removePolicy() {

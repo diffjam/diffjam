@@ -39,6 +39,36 @@ Adherence to the policies isn't all-or-nothing. Diffjam can be used in builds to
 violations over time and help you burn them down, or it can track the
 number of good patterns and help you increase that number of over time.
 
+## Per-occurrence exceptions: `mode: inline-comment`
+
+A `baseline` is one shared number, so it does not survive concurrent branches: two PRs that each bump a policy from 0 to 2 merge cleanly into `baseline: 2` with 4 violations, and the main branch fails. It also leaves slack behind when a violation is fixed and nobody runs `cinch`, which the next new violation silently fills.
+
+A policy can instead opt into `mode: inline-comment`. It needs an `id` and has no `baseline`; every match fails unless a comment next to it names the policy:
+
+```yaml
+policies:
+  No console.log calls on frontend:
+    id: no-console-log
+    mode: inline-comment
+    description: Do not call console.log on the frontend
+    filePattern: frontend/**/*.*
+    search:
+      - regex:console.log\\(.*\\)
+```
+
+```ts
+// diffjam-ignore-next-line no-console-log
+console.log("allowed: the line above names the policy");
+
+console.log("also allowed"); // diffjam-ignore-line no-console-log -- an optional reason
+```
+
+One comment can name several policies (`diffjam-ignore-next-line id-a, id-b`). The exception travels with its code, so concurrent branches merge correctly and a fixed violation takes its exception with it. Policies without `mode` keep the default `counts` behaviour, so a config can migrate one policy at a time:
+
+1. `diffjam list <policy name or id>` prints every current match as `path:line:col<TAB>line`, uncapped.
+2. Add an ignore comment above each one.
+3. Set `id` and `mode: inline-comment` and drop `baseline`, in the same change.
+
 ## Installing
 
 - `yarn add diffjam --dev`
@@ -57,6 +87,7 @@ number of good patterns and help you increase that number of over time.
 - `diffjam check` : Same as `count`, but it exits with a code of 1 if the counts aren't good enough for the baselines.
 - `diffjam modify [name]` : Interactively modify the policy with a given name
 - `diffjam remove [name]` : Removes the policy with a given name from your configuration file
+- `diffjam list <name or id>` : Prints every match of one policy, one per line, with no cap
 
 ### using an alernative configuration file
 

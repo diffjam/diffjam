@@ -17,6 +17,10 @@ import { Needles } from "./Policy";
 
 const newLineRegExp = new RegExp("\n", "gm");
 
+// `diffjam-ignore-line a, b` / `diffjam-ignore-next-line a`. The ids end at the first character
+// that can't be in one, so a closing `*/`, `-->` or a trailing `-- reason` is left alone.
+const ignoreDirective = /diffjam-ignore-(line|next-line)\s+([A-Za-z0-9][A-Za-z0-9_.-]*(?:\s*,\s*[A-Za-z0-9][A-Za-z0-9_.-]*)*)/g;
+
 export class FileMatcher {
   private newLineIndexes: number[] = [];
 
@@ -25,6 +29,23 @@ export class FileMatcher {
     while ((newLineRegExpMatch = newLineRegExp.exec(contents))) {
       this.newLineIndexes.push(newLineRegExpMatch.index);
     }
+  }
+
+  // 0-indexed, without the trailing newline.
+  lineText(lineNumber: number): string | undefined {
+    if (lineNumber < 0 || lineNumber > this.newLineIndexes.length) return undefined;
+    const start = lineNumber === 0 ? 0 : this.newLineIndexes[lineNumber - 1] + 1;
+    const end = lineNumber < this.newLineIndexes.length ? this.newLineIndexes[lineNumber] : this.contents.length;
+    return this.contents.substring(start, end);
+  }
+
+  // A match is suppressed by a `diffjam-ignore-line <id>` on the line it starts on,
+  // or a `diffjam-ignore-next-line <id>` on the line above it.
+  isSuppressed(match: Match, policyId: string): boolean {
+    return (
+      lineIgnores(this.lineText(match.startLineNumber), "line", policyId) ||
+      lineIgnores(this.lineText(match.startLineNumber - 1), "next-line", policyId)
+    );
   }
 
   findMatches(needles: Needles, onMatch: (match: Match) => void) {
@@ -92,4 +113,15 @@ export function findMatches(fileContents: string, needles: Needles) {
   const matches: Match[] = [];
   fileMatcher.findMatches(needles, (match) => matches.push(match));
   return matches;
+}
+
+function lineIgnores(line: string | undefined, kind: "line" | "next-line", policyId: string): boolean {
+  if (!line || !line.includes("diffjam-ignore-")) return false;
+  ignoreDirective.lastIndex = 0;
+  let directive: RegExpExecArray | null;
+  while ((directive = ignoreDirective.exec(line))) {
+    if (directive[1] !== kind) continue;
+    if (directive[2].split(",").some((id: string) => id.trim() === policyId)) return true;
+  }
+  return false;
 }

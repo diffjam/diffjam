@@ -12,8 +12,7 @@ export const logCheckFailedError = () => {
 export const logPolicyResult = (result: Result) => {
   if (!result.policy.isCountAcceptable(result.matches)) {
     return console.error(
-      `${RED_X} ${chalk.red.bold(result.policy.name)}: ${result.matches.length} (expected ${result.policy.baseline
-      } or fewer)`
+      `${RED_X} ${chalk.red.bold(result.policy.name)}: ${result.matches.length} (${expectation(result.policy)})`
     );
   }
   return console.log(
@@ -21,10 +20,14 @@ export const logPolicyResult = (result: Result) => {
   );
 };
 
+const expectation = (policy: Result["policy"]) =>
+  policy.isInlineCommentMode
+    ? "expected 0 without a diffjam-ignore comment"
+    : `expected ${policy.baseline} or fewer`;
+
 const logBreachError = (breach: Result) => {
   console.error(
-    `${RED_X} ${chalk.red.bold(breach.policy.name)}: ${breach.matches.length} (expected ${breach.policy.baseline
-    } or fewer)`
+    `${RED_X} ${chalk.red.bold(breach.policy.name)}: ${breach.matches.length} (${expectation(breach.policy)})`
   );
 
   const count = Math.min(10, breach.matches.length)
@@ -44,15 +47,18 @@ const logBreachError = (breach: Result) => {
   if (breach.policy.description) {
     console.error(chalk.yellow(breach.policy.description));
   }
+  if (breach.policy.isInlineCommentMode) {
+    console.error(chalk.dim(`To allow one, put \`diffjam-ignore-next-line ${breach.policy.id}\` in a comment on the line above it.`));
+  }
 };
 
 export const logAllResultDetails = (result: Result) => {
   console.log(
-    `${chalk.yellow.bold(result.policy.name)} (found ${result.matches.length}, expecting ${result.policy.baseline
-    } or fewer)`
+    `${chalk.yellow.bold(result.policy.name)} (found ${result.matches.length}, ${expectation(result.policy)})`
   );
 
   const matches = result.matches;
+  if (!matches.length) return;
 
   const longestFilePath = maxBy(matches, example => example.breachPath.length)!.breachPath.length
 
