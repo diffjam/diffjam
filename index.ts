@@ -17,10 +17,9 @@ let workerPool: WorkerPool;
 async function logAndQuit(msg: any): Promise<never> {
   console.error(msg);
   if (workerPool) {
-    return workerPool.killAllWorkers().then(() => process.exit(1));
-  } else {
-    process.exit(1);
+    await workerPool.killAllWorkers();
   }
+  process.exit(1);
 }
 
 if (cluster.isPrimary || cluster.isMaster) {
